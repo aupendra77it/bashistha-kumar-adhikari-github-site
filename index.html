@@ -36,6 +36,13 @@
     .role{font-size:clamp(1rem,2.2vw,1.2rem);color:#f3dfb8;margin:10px 0 0}
     .tagline{font-size:.98rem;color:#f8e9e7;margin:13px 0 0}
     .gold-line{height:3px;width:82px;background:var(--gold);border-radius:8px;margin:23px auto 0}
+    .audio-controls{display:flex;justify-content:center;align-items:center;gap:9px;flex-wrap:wrap;margin:22px auto 0}
+    .audio-btn{border:0;border-radius:30px;padding:11px 19px;background:var(--gold);color:#32131a;font:700 .95rem inherit;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.16)}
+    .audio-btn.secondary{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.55)}
+    .audio-btn:disabled{opacity:.45;cursor:not-allowed}
+    .audio-btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+    #audioStatus{width:100%;font-size:.85rem;color:#f8e9e7;text-align:center;min-height:1.5em}
+
     .layout{max-width:1200px;margin:32px auto 65px;padding:0 18px;display:grid;grid-template-columns:265px minmax(0,1fr);gap:25px;align-items:start}
     .toc,main{background:var(--paper);border:1px solid var(--line);border-radius:15px;box-shadow:0 8px 26px rgba(25,35,45,.045)}
     .toc{position:sticky;top:18px;padding:20px}
@@ -63,6 +70,12 @@
       <h1>बशिष्ठ कुमार अधिकारी</h1>
       <p class="role">अधिवक्ता | सामाजिक अभियन्ता | साहित्यकार | प्रशिक्षक</p>
       <p class="tagline">जीवन यात्रा, सामाजिक योगदान र उद्देश्य</p>
+      <div class="audio-controls" role="group" aria-label="जीवनी सुन्ने सुविधा">
+        <button id="readBioBtn" class="audio-btn" type="button" onclick="readBiography()">▶ जीवनी सुन्नुहोस्</button>
+        <button id="pauseBioBtn" class="audio-btn secondary" type="button" onclick="pauseBiography()" disabled>Ⅱ रोक्नुहोस्</button>
+        <button id="stopBioBtn" class="audio-btn secondary" type="button" onclick="stopBiography()" disabled>■ बन्द गर्नुहोस्</button>
+        <span id="audioStatus" aria-live="polite">बटन थिचेर जीवनी सुन्न सक्नुहुन्छ।</span>
+      </div>
       <div class="gold-line"></div>
     </div>
   </header>
@@ -167,5 +180,56 @@
     </main>
   </div>
   <footer>© बशिष्ठ कुमार अधिकारी | जीवन यात्रा र उद्देश्य</footer>
+<script>
+  let biographyUtterance = null;
+  function readBiography() {
+    if (!('speechSynthesis' in window)) {
+      document.getElementById('audioStatus').textContent = 'यो ब्राउजरमा आवाजमा पढ्ने सुविधा उपलब्ध छैन।';
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const main = document.querySelector('main');
+    const textToRead = main.innerText.replace(/↑ माथि जानुहोस्/g, '').trim();
+    biographyUtterance = new SpeechSynthesisUtterance(textToRead);
+    biographyUtterance.lang = 'ne-NP';
+    biographyUtterance.rate = 0.88;
+    biographyUtterance.pitch = 1;
+    biographyUtterance.onstart = () => {
+      document.getElementById('audioStatus').textContent = 'जीवनी पढिँदैछ…';
+      document.getElementById('pauseBioBtn').disabled = false;
+      document.getElementById('stopBioBtn').disabled = false;
+      document.getElementById('readBioBtn').textContent = '↻ फेरि सुरु गर्नुहोस्';
+    };
+    biographyUtterance.onend = () => resetAudioControls('जीवनी पढेर सकियो।');
+    biographyUtterance.onerror = () => resetAudioControls('आवाज पढ्न समस्या भयो। कृपया फेरि प्रयास गर्नुहोस्।');
+    window.speechSynthesis.speak(biographyUtterance);
+  }
+  function pauseBiography() {
+    if (!('speechSynthesis' in window)) return;
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+      document.getElementById('pauseBioBtn').textContent = 'Ⅱ रोक्नुहोस्';
+      document.getElementById('audioStatus').textContent = 'जीवनी पढिँदैछ…';
+    } else {
+      window.speechSynthesis.pause();
+      document.getElementById('pauseBioBtn').textContent = '▶ जारी राख्नुहोस्';
+      document.getElementById('audioStatus').textContent = 'अस्थायी रूपमा रोकिएको छ।';
+    }
+  }
+  function stopBiography() {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    resetAudioControls('पढाइ बन्द गरिएको छ।');
+  }
+  function resetAudioControls(message) {
+    document.getElementById('audioStatus').textContent = message;
+    document.getElementById('pauseBioBtn').disabled = true;
+    document.getElementById('stopBioBtn').disabled = true;
+    document.getElementById('pauseBioBtn').textContent = 'Ⅱ रोक्नुहोस्';
+    document.getElementById('readBioBtn').textContent = '▶ जीवनी सुन्नुहोस्';
+  }
+  window.addEventListener('beforeunload', () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  });
+</script>
 </body>
 </html>
