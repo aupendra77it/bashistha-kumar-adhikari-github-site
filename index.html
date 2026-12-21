@@ -186,36 +186,46 @@
   let biographyIsPlaying = false;
   let biographyIsPaused = false;
 
-  function splitBiographyText(text, limit = 220) {
-    const paragraphs = text.split(/\\n+/).map(part => part.trim()).filter(Boolean);
+  // देवनागरी पाठ नेपाली आवाजमा र Latin अक्षर/शब्द अंग्रेजी आवाजमा पढ्ने।
+  function splitBiographyByLanguage(text, limit = 220) {
+    const runs = [];
+    let currentText = "";
+    let currentLang = "ne-NP";
+
+    for (const character of text) {
+      const code = character.codePointAt(0);
+      let nextLang = null;
+      if ((code >= 0x0900 && code <= 0x097F) || (code >= 0xA8E0 && code <= 0xA8FF)) {
+        nextLang = "ne-NP";
+      } else if ((code >= 0x0041 && code <= 0x005A) || (code >= 0x0061 && code <= 0x007A)) {
+        nextLang = "en-US";
+      } else if (code >= 0x0030 && code <= 0x0039) {
+        nextLang = currentLang;
+      }
+
+      // खाली ठाउँ र विरामचिह्न अघिल्लो भाषाकै अंशमा राखिन्छ।
+      if (nextLang && nextLang !== currentLang && currentText.trim()) {
+        runs.push({ text: currentText.trim(), lang: currentLang });
+        currentText = "";
+      }
+      if (nextLang) currentLang = nextLang;
+      currentText += character;
+    }
+    if (currentText.trim()) runs.push({ text: currentText.trim(), lang: currentLang });
+
     const chunks = [];
-    for (const paragraph of paragraphs) {
-      const sentences = paragraph.match(/[^।!?]+[।!?]?/g) || [paragraph];
-      let current = "";
-      for (const sentence of sentences) {
-        const piece = sentence.trim();
-        if (!piece) continue;
-        if ((current + " " + piece).trim().length <= limit) {
-          current = (current + " " + piece).trim();
-          continue;
-        }
-        if (current) chunks.push(current);
-        current = "";
-        if (piece.length <= limit) {
-          current = piece;
+    for (const run of runs) {
+      const words = run.text.split(/\s+/);
+      let part = "";
+      for (const word of words) {
+        if ((part + " " + word).trim().length <= limit) {
+          part = (part + " " + word).trim();
         } else {
-          const words = piece.split(/\\s+/);
-          for (const word of words) {
-            if ((current + " " + word).trim().length <= limit) {
-              current = (current + " " + word).trim();
-            } else {
-              if (current) chunks.push(current);
-              current = word;
-            }
-          }
+          if (part) chunks.push({ text: part, lang: run.lang });
+          part = word;
         }
       }
-      if (current) chunks.push(current);
+      if (part) chunks.push({ text: part, lang: run.lang });
     }
     return chunks;
   }
@@ -229,16 +239,14 @@
     synth.cancel();
     const main = document.querySelector("main");
     const textToRead = main.innerText.replace(/↑ माथि जानुहोस्/g, "").trim();
-    biographyChunks = splitBiographyText(textToRead);
+    biographyChunks = splitBiographyByLanguage(textToRead);
     biographyChunkIndex = 0;
     biographyIsPlaying = true;
     biographyIsPaused = false;
-    document.getElementById("audioStatus").textContent = "आवाज तयार हुँदैछ…";
+    document.getElementById("audioStatus").textContent = "नेपाली र अंग्रेजी आवाज तयार हुँदैछ…";
     document.getElementById("readBioBtn").textContent = "↻ फेरि सुरु गर्नुहोस्";
     document.getElementById("pauseBioBtn").disabled = false;
     document.getElementById("stopBioBtn").disabled = false;
-
-    // केही मोबाइल ब्राउजरमा आवाजहरूको सूची पहिलो पटक खाली आउन सक्छ।
     synth.getVoices();
     speakNextBiographyChunk();
   }
@@ -251,21 +259,28 @@
       return;
     }
 
-    const utterance = new SpeechSynthesisUtterance(biographyChunks[biographyChunkIndex]);
-    utterance.lang = "ne-NP";
-    utterance.rate = 0.88;
+    const chunk = biographyChunks[biographyChunkIndex];
+    const utterance = new SpeechSynthesisUtterance(chunk.text);
+    utterance.lang = chunk.lang;
+    utterance.rate = chunk.lang === "ne-NP" ? 0.88 : 0.94;
     utterance.pitch = 1;
 
     const voices = window.speechSynthesis.getVoices();
-    const nepaliVoice = voices.find(voice => /^ne([_-]|$)/i.test(voice.lang));
-    if (nepaliVoice) {
-      utterance.voice = nepaliVoice;
-      utterance.lang = nepaliVoice.lang.replace("_", "-");
+    const wantedPrefix = chunk.lang === "ne-NP" ? "ne" : "en";
+    const preferredVoice = voices.find(voice =>
+      voice.lang && voice.lang.toLowerCase().replace("_", "-").startsWith(wantedPrefix + "-")
+    ) || voices.find(voice =>
+      voice.lang && voice.lang.toLowerCase().startsWith(wantedPrefix)
+    );
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+      utterance.lang = preferredVoice.lang.replace("_", "-");
     }
 
     utterance.onstart = () => {
       document.getElementById("audioStatus").textContent =
-        "जीवनी पढिँदैछ… (" + (biographyChunkIndex + 1) + "/" + biographyChunks.length + ")";
+        (chunk.lang === "ne-NP" ? "नेपाली आवाजमा" : "अंग्रेजी आवाजमा") +
+        " पढिँदैछ… (" + (biographyChunkIndex + 1) + "/" + biographyChunks.length + ")";
     };
     utterance.onend = () => {
       if (!biographyIsPlaying) return;
@@ -275,7 +290,8 @@
     utterance.onerror = (event) => {
       if (!biographyIsPlaying || event.error === "canceled" || event.error === "interrupted") return;
       biographyIsPlaying = false;
-      resetAudioControls("आवाज पढ्न समस्या भयो। कृपया Chrome मा पुनः प्रयास गर्नुहोस् वा फोनको Text-to-Speech मा नेपाली आवाज जाँच गर्नुहोस्।");
+      const languageName = chunk.lang === "ne-NP" ? "नेपाली" : "अंग्रेजी";
+      resetAudioControls(languageName + " आवाज उपलब्ध नभएको वा पढ्न समस्या भएको हुन सक्छ। फोनको Text-to-Speech सेटिङमा " + languageName + " आवाज स्थापना/सक्रिय गर्नुहोस्।");
     };
 
     window.speechSynthesis.speak(utterance);
