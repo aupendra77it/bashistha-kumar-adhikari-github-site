@@ -181,54 +181,139 @@
   </div>
   <footer>© बशिष्ठ कुमार अधिकारी | जीवन यात्रा र उद्देश्य</footer>
 <script>
-  let biographyUtterance = null;
+  let biographyChunks = [];
+  let biographyChunkIndex = 0;
+  let biographyIsPlaying = false;
+  let biographyIsPaused = false;
+
+  function splitBiographyText(text, limit = 220) {
+    const paragraphs = text.split(/\\n+/).map(part => part.trim()).filter(Boolean);
+    const chunks = [];
+    for (const paragraph of paragraphs) {
+      const sentences = paragraph.match(/[^।!?]+[।!?]?/g) || [paragraph];
+      let current = "";
+      for (const sentence of sentences) {
+        const piece = sentence.trim();
+        if (!piece) continue;
+        if ((current + " " + piece).trim().length <= limit) {
+          current = (current + " " + piece).trim();
+          continue;
+        }
+        if (current) chunks.push(current);
+        current = "";
+        if (piece.length <= limit) {
+          current = piece;
+        } else {
+          const words = piece.split(/\\s+/);
+          for (const word of words) {
+            if ((current + " " + word).trim().length <= limit) {
+              current = (current + " " + word).trim();
+            } else {
+              if (current) chunks.push(current);
+              current = word;
+            }
+          }
+        }
+      }
+      if (current) chunks.push(current);
+    }
+    return chunks;
+  }
+
   function readBiography() {
-    if (!('speechSynthesis' in window)) {
-      document.getElementById('audioStatus').textContent = 'यो ब्राउजरमा आवाजमा पढ्ने सुविधा उपलब्ध छैन।';
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      document.getElementById("audioStatus").textContent = "यो ब्राउजरमा आवाजमा पढ्ने सुविधा उपलब्ध छैन। Chrome ब्राउजर प्रयोग गर्नुहोस्।";
       return;
     }
-    window.speechSynthesis.cancel();
-    const main = document.querySelector('main');
-    const textToRead = main.innerText.replace(/↑ माथि जानुहोस्/g, '').trim();
-    biographyUtterance = new SpeechSynthesisUtterance(textToRead);
-    biographyUtterance.lang = 'ne-NP';
-    biographyUtterance.rate = 0.88;
-    biographyUtterance.pitch = 1;
-    biographyUtterance.onstart = () => {
-      document.getElementById('audioStatus').textContent = 'जीवनी पढिँदैछ…';
-      document.getElementById('pauseBioBtn').disabled = false;
-      document.getElementById('stopBioBtn').disabled = false;
-      document.getElementById('readBioBtn').textContent = '↻ फेरि सुरु गर्नुहोस्';
-    };
-    biographyUtterance.onend = () => resetAudioControls('जीवनी पढेर सकियो।');
-    biographyUtterance.onerror = () => resetAudioControls('आवाज पढ्न समस्या भयो। कृपया फेरि प्रयास गर्नुहोस्।');
-    window.speechSynthesis.speak(biographyUtterance);
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const main = document.querySelector("main");
+    const textToRead = main.innerText.replace(/↑ माथि जानुहोस्/g, "").trim();
+    biographyChunks = splitBiographyText(textToRead);
+    biographyChunkIndex = 0;
+    biographyIsPlaying = true;
+    biographyIsPaused = false;
+    document.getElementById("audioStatus").textContent = "आवाज तयार हुँदैछ…";
+    document.getElementById("readBioBtn").textContent = "↻ फेरि सुरु गर्नुहोस्";
+    document.getElementById("pauseBioBtn").disabled = false;
+    document.getElementById("stopBioBtn").disabled = false;
+
+    // केही मोबाइल ब्राउजरमा आवाजहरूको सूची पहिलो पटक खाली आउन सक्छ।
+    synth.getVoices();
+    speakNextBiographyChunk();
   }
+
+  function speakNextBiographyChunk() {
+    if (!biographyIsPlaying || biographyIsPaused) return;
+    if (biographyChunkIndex >= biographyChunks.length) {
+      biographyIsPlaying = false;
+      resetAudioControls("जीवनी पढेर सकियो।");
+      return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(biographyChunks[biographyChunkIndex]);
+    utterance.lang = "ne-NP";
+    utterance.rate = 0.88;
+    utterance.pitch = 1;
+
+    const voices = window.speechSynthesis.getVoices();
+    const nepaliVoice = voices.find(voice => /^ne([_-]|$)/i.test(voice.lang));
+    if (nepaliVoice) {
+      utterance.voice = nepaliVoice;
+      utterance.lang = nepaliVoice.lang.replace("_", "-");
+    }
+
+    utterance.onstart = () => {
+      document.getElementById("audioStatus").textContent =
+        "जीवनी पढिँदैछ… (" + (biographyChunkIndex + 1) + "/" + biographyChunks.length + ")";
+    };
+    utterance.onend = () => {
+      if (!biographyIsPlaying) return;
+      biographyChunkIndex += 1;
+      speakNextBiographyChunk();
+    };
+    utterance.onerror = (event) => {
+      if (!biographyIsPlaying || event.error === "canceled" || event.error === "interrupted") return;
+      biographyIsPlaying = false;
+      resetAudioControls("आवाज पढ्न समस्या भयो। कृपया Chrome मा पुनः प्रयास गर्नुहोस् वा फोनको Text-to-Speech मा नेपाली आवाज जाँच गर्नुहोस्।");
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
   function pauseBiography() {
-    if (!('speechSynthesis' in window)) return;
-    if (window.speechSynthesis.paused) {
+    if (!("speechSynthesis" in window) || !biographyIsPlaying) return;
+    if (window.speechSynthesis.paused || biographyIsPaused) {
+      biographyIsPaused = false;
       window.speechSynthesis.resume();
-      document.getElementById('pauseBioBtn').textContent = 'Ⅱ रोक्नुहोस्';
-      document.getElementById('audioStatus').textContent = 'जीवनी पढिँदैछ…';
+      document.getElementById("pauseBioBtn").textContent = "Ⅱ रोक्नुहोस्";
+      document.getElementById("audioStatus").textContent = "जीवनी पढिँदैछ…";
     } else {
+      biographyIsPaused = true;
       window.speechSynthesis.pause();
-      document.getElementById('pauseBioBtn').textContent = '▶ जारी राख्नुहोस्';
-      document.getElementById('audioStatus').textContent = 'अस्थायी रूपमा रोकिएको छ।';
+      document.getElementById("pauseBioBtn").textContent = "▶ जारी राख्नुहोस्";
+      document.getElementById("audioStatus").textContent = "अस्थायी रूपमा रोकिएको छ।";
     }
   }
+
   function stopBiography() {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    resetAudioControls('पढाइ बन्द गरिएको छ।');
+    biographyIsPlaying = false;
+    biographyIsPaused = false;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    resetAudioControls("पढाइ बन्द गरिएको छ।");
   }
+
   function resetAudioControls(message) {
-    document.getElementById('audioStatus').textContent = message;
-    document.getElementById('pauseBioBtn').disabled = true;
-    document.getElementById('stopBioBtn').disabled = true;
-    document.getElementById('pauseBioBtn').textContent = 'Ⅱ रोक्नुहोस्';
-    document.getElementById('readBioBtn').textContent = '▶ जीवनी सुन्नुहोस्';
+    document.getElementById("audioStatus").textContent = message;
+    document.getElementById("pauseBioBtn").disabled = true;
+    document.getElementById("stopBioBtn").disabled = true;
+    document.getElementById("pauseBioBtn").textContent = "Ⅱ रोक्नुहोस्";
+    document.getElementById("readBioBtn").textContent = "▶ जीवनी सुन्नुहोस्";
   }
-  window.addEventListener('beforeunload', () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+  window.addEventListener("beforeunload", () => {
+    biographyIsPlaying = false;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   });
 </script>
 </body>
