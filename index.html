@@ -74,8 +74,12 @@
         <button id="readBioBtn" class="audio-btn" type="button" onclick="readBiography()">▶ जीवनी सुन्नुहोस्</button>
         <button id="pauseBioBtn" class="audio-btn secondary" type="button" onclick="pauseBiography()" disabled>Ⅱ रोक्नुहोस्</button>
         <button id="stopBioBtn" class="audio-btn secondary" type="button" onclick="stopBiography()" disabled>■ बन्द गर्नुहोस्</button>
-        <span id="audioStatus" aria-live="polite">बटन थिचेर जीवनी सुन्न सक्नुहुन्छ।</span>
+        <span id="audioStatus" aria-live="polite">जीवनी सुन्न Play बटन थिच्नुहोस्।</span>
       </div>
+      <audio id="bioAudio" controls preload="metadata" style="display:block;width:min(560px,100%);margin:14px auto 0">
+        <source src="assets/vashistha-kumar-adhikari-biography.mp3" type="audio/mpeg">
+        तपाईंको ब्राउजरले अडियो प्ले गर्न समर्थन गर्दैन।
+      </audio>
       <div class="gold-line"></div>
     </div>
   </header>
@@ -330,6 +334,52 @@
   window.addEventListener("beforeunload", () => {
     biographyIsPlaying = false;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+</script>
+<script>
+  // सार्वजनिक MP3 अडियो प्लेयर: मोबाइल र कम्प्युटर दुवैका लागि।
+  const biographyAudio = document.getElementById("bioAudio");
+  function readBiography() {
+    if (!biographyAudio) return;
+    biographyAudio.play().then(() => {
+      document.getElementById("audioStatus").textContent = "जीवनी अडियो बजिरहेको छ।";
+      document.getElementById("readBioBtn").textContent = "↻ फेरि सुरु गर्नुहोस्";
+      document.getElementById("pauseBioBtn").disabled = false;
+      document.getElementById("stopBioBtn").disabled = false;
+    }).catch(() => {
+      document.getElementById("audioStatus").textContent = "अडियो फाइल assets फोल्डरमा राखिएको छ कि छैन जाँच गर्नुहोस्।";
+    });
+  }
+  function pauseBiography() {
+    if (!biographyAudio) return;
+    if (biographyAudio.paused) {
+      biographyAudio.play();
+      document.getElementById("pauseBioBtn").textContent = "Ⅱ रोक्नुहोस्";
+      document.getElementById("audioStatus").textContent = "जीवनी अडियो बजिरहेको छ।";
+    } else {
+      biographyAudio.pause();
+      document.getElementById("pauseBioBtn").textContent = "▶ जारी राख्नुहोस्";
+      document.getElementById("audioStatus").textContent = "अडियो अस्थायी रूपमा रोकिएको छ।";
+    }
+  }
+  function stopBiography() {
+    if (!biographyAudio) return;
+    biographyAudio.pause();
+    biographyAudio.currentTime = 0;
+    document.getElementById("pauseBioBtn").textContent = "Ⅱ रोक्नुहोस्";
+    document.getElementById("pauseBioBtn").disabled = true;
+    document.getElementById("stopBioBtn").disabled = true;
+    document.getElementById("readBioBtn").textContent = "▶ जीवनी सुन्नुहोस्";
+    document.getElementById("audioStatus").textContent = "अडियो बन्द गरिएको छ।";
+  }
+  biographyAudio?.addEventListener("ended", () => {
+    document.getElementById("audioStatus").textContent = "जीवनी सुनेर सकियो।";
+    document.getElementById("pauseBioBtn").disabled = true;
+    document.getElementById("stopBioBtn").disabled = true;
+    document.getElementById("readBioBtn").textContent = "▶ फेरि सुन्नुहोस्";
+  });
+  biographyAudio?.addEventListener("error", () => {
+    document.getElementById("audioStatus").textContent = "अडियो फाइल फेला परेन। GitHub को assets फोल्डरमा MP3 अपलोड गर्नुहोस्।";
   });
 </script>
 </body>
